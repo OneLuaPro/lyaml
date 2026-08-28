@@ -154,15 +154,27 @@ add_custom_target(docs
 add_dependencies(lyaml docs)
 
 # ------------------------------------------------------------------------------
-# Install Lua files belonging to lyaml Lua extension and generated documentation
+# Install Lua files belonging to lyaml Lua extension
 install(
   DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib/lyaml/"
   DESTINATION "${INSTALL_TOP_LDIR}/lyaml"
   FILES_MATCHING
   PATTERN "*.lua"
 )
+# Install generated documentation
 install(
   DIRECTORY ${DOC_INST_DIR}/
   DESTINATION ${INSTALL_DOCDIR}
+)
+# Install busted test suite
+install(
+  FILES "${CMAKE_CURRENT_SOURCE_DIR}/spec/lyaml_spec.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/spec/README.txt"
+  DESTINATION "${INSTALL_DOCDIR}/spec"
+)
+# Install README
+install(
+  FILES "${CMAKE_CURRENT_SOURCE_DIR}/spec/README.txt"
+  DESTINATION "${INSTALL_DOCDIR}"
 )
 # ------------------------------------------------------------------------------

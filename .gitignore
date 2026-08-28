@@ -3,6 +3,7 @@
 *.so
 *.html
 *.src.rock
+build64
 /ChangeLog
 /doc
 /build-aux/config.ld

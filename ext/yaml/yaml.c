@@ -36,7 +36,7 @@
 #include "lyaml.h"
 
 #define MYNAME		"yaml"
-#define MYVERSION	MYNAME " library for " LUA_VERSION " / " VERSION
+#define MYVERSION	MYNAME " 6.2.9"
 
 #define LYAML__STR_1(_s)	(#_s + 1)
 #define LYAML_STR_1(_s)		LYAML__STR_1(_s)

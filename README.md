@@ -12,6 +12,10 @@ for converting between [%YAML 1.1][yaml11] and [Lua] tables,
 and a low-level [YAML] event parser for implementing more
 intricate [YAML] document loading.
 
+## Notice
+
+This fork of `lyaml` is specifically tailored to the needs of the [OneLuaPro](https://github.com/OneLuaPro/OneLuaPro) distribution. The remainder of this README remains unmodified.
+
 Usage
 -----
 

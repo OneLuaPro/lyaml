@@ -5,7 +5,8 @@
 *.src.rock
 build64
 /ChangeLog
-/doc
+/doc/*
+!/doc/lyaml.md
 /build-aux/config.ld
 /luacov.*.out
 /lyaml-*.tar.gz

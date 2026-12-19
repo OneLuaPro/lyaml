@@ -2,6 +2,34 @@
 
 ## Noteworthy changes in release ?.? (????-??-??) [?]
 
+### New Features
+
+  - LYAML is built from the `build` table of its rockspec, by the
+    `luarocks-build-luke` LuaRocks build backend, which LuaRocks
+    installs for the build, so there is no `build-aux/luke` build to
+    run, and no build without LuaRocks.  The rock does not build LDocs,
+    which `luke release` builds and commits.
+
+### Bugs Fixed
+
+  - `lyaml.null` is in the LDoc reference, where it had been left out.
+
+
+## Noteworthy changes in release 6.2.10 (2026-10-20) [stable]
+
+### New Features
+
+  - LYAML has a manual, `doc/lyaml.md`, which is now the home page at
+    <https://gvvaughan.github.io/lyaml>.  The LDoc reference has moved
+    to <https://gvvaughan.github.io/lyaml/api>.
+
+### Bugs Fixed
+
+  - The internal `lyaml.functional.iscallable` returns `true` or
+    `false`, as it is documented to, rather than the function that it
+    found, and no longer raises an error for an object whose
+    `__metatable` field is not a table.
+
 
 ## Noteworthy changes in release 6.2.9 (2026-07-20) [stable]
 

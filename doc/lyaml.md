@@ -112,7 +112,8 @@ sequence, and any other table as a mapping, in the order that `pairs`
 returns its keys.  A string with a newline is dumped as a literal
 block, and a string that would load as something else, such as `'42'`
 or `'yes'`, is quoted, so that it loads as a string again.  `dump`
-raises an error for a function, userdata or thread.
+raises an error for a function, userdata or thread, and for a string
+that is not valid UTF-8.  Encode binary data first, as Base64 for example.
 
 The `anchors` field of the second argument maps anchor names to tables
 that the documents contain.  `dump` writes such a table with its

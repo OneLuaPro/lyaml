@@ -187,7 +187,7 @@ scan_SCALAR (lyaml_scanner *scanner)
    }
 
    scanner_push_tokentable (scanner, "SCALAR", 3);
-   RAWSET_EVENTF  (value);
+   RAWSET_LSTRING ("value", EVENTF (value), EVENTF (length));
    RAWSET_INTEGER ("length", EVENTF (length));
    RAWSET_STRING  ("style", style);
 #undef EVENTF

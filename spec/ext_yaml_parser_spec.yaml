@@ -233,6 +233,9 @@ specify parsing:
       - it recognizes unicode escape sequences: '
           e = consume (4, [[unicode: "Sosa did fine.\u263A"]])
           expect (e ().value).to_be "Sosa did fine.\226\152\186"'
+      - it preserves NUL bytes: '
+          e = consume (2, [["a\0b"]])
+          expect (e ().value).to_be "a\0b"'
       - it recognizes control escape sequences: '
           e = consume (4, [[control: "\b1998\t1999\t2000\n"]])
           expect (e ().value).to_be "\b1998\t1999\t2000\n"'

@@ -206,7 +206,7 @@ parse_SCALAR (lyaml_parser *parser)
    parser_push_eventtable (parser, "SCALAR", 6);
    RAWSET_EVENTF (anchor);
    RAWSET_EVENTF (tag);
-   RAWSET_EVENTF (value);
+   RAWSET_LSTRING ("value", EVENTF (value), EVENTF (length));
 
    RAWSET_BOOLEAN ("plain_implicit", EVENTF (plain_implicit));
    RAWSET_BOOLEAN ("quoted_implicit", EVENTF (quoted_implicit));

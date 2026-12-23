@@ -68,6 +68,12 @@
         lua_pushyamlstr (_v);				\
         lua_rawset      (L, -3)
 
+/* Use this for scalar values, which can contain NUL bytes. */
+#define RAWSET_LSTRING(_k, _v, _len)			\
+        lua_pushyamlstr (_k);				\
+        lua_pushlstring (L, (char *)(_v), (_len));	\
+        lua_rawset      (L, -3)
+
 #define RAWSET_EVENTF(_k)				\
         lua_pushstring  (L, #_k);			\
         lua_pushyamlstr (EVENTF(_k));			\

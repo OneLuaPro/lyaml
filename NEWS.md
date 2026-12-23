@@ -14,6 +14,15 @@
 
   - `lyaml.null` is in the LDoc reference, where it had been left out.
 
+  - `lyaml.dump` raises an error for a string that is not valid UTF-8,
+    or an anchor name that LibYAML rejects, rather than crashing.
+
+  - The emitter returns `false` and the first error message again for
+    every event after a failed one, rather than crashing.
+
+  - `lyaml.load`, and the low-level parser and scanner, no longer cut
+    a scalar off at the first NUL byte.
+
 
 ## Noteworthy changes in release 6.2.10 (2026-10-20) [stable]
 

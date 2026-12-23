@@ -213,6 +213,10 @@ specify scanning:
       - it recognizes unicode escape sequences: '
           k = consume (5, [[unicode: "Sosa did fine.\u263A"]])
           expect (k ().value).to_be "Sosa did fine.\226\152\186"'
+      - it preserves NUL bytes: '
+          k = consume (1, [["a\0b"]])
+          expect (filter (k (), "value", "length")).
+             to_equal {value = "a\0b", length = 3}'
       - it recognizes control escape sequences: '
           k = consume (5, [[control: "\b1998\t1999\t2000\n"]])
           expect (k ().value).to_be "\b1998\t1999\t2000\n"'

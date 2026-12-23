@@ -82,6 +82,12 @@ production:
         lyaml.load("error: : invalid mapping syntax : directly")
       end)
     end)
+
+    it("should load strings with NUL bytes completely", function()
+      assert.are.equal("a\0b", lyaml.load('"a\\0b"'))
+      local data = lyaml.load('{"k\\0a": 1, "k\\0b": 2}')
+      assert.are.same({ ["k\0a"] = 1, ["k\0b"] = 2 }, data)
+    end)
   end)
 
   -- ===========================================================================
@@ -113,6 +119,35 @@ production:
       assert.is_table(parsed)
       assert.are.equal("Roundtrip", parsed.title)
       assert.are.equal(99, parsed.value)
+    end)
+
+    it("should keep NUL bytes in a round trip", function()
+      local original = { "\0", "a\0b", "a\0" }
+      assert.are.same(original, lyaml.load(lyaml.dump({ original })))
+    end)
+
+    it("should raise an error for strings that are not valid UTF-8", function()
+      local message = "invalid SCALAR event: not valid UTF-8, or out of memory"
+      assert.has_error(function() lyaml.dump({ "\255" }) end, message)
+      assert.has_error(function()
+        lyaml.dump({ { "a", { b = "\255" }, "c" }, "d" })
+      end, message)
+      assert.has_error(function() lyaml.dump({ { ["\255"] = 1 } }) end, message)
+    end)
+
+    it("should raise an error for invalid anchor names", function()
+      local value = { "a" }
+      assert.has_error(function()
+        lyaml.dump({ { value, value } }, { ["not valid"] = value })
+      end, "anchor value must contain alphanumerical characters only")
+    end)
+
+    it("should still work after a failed dump", function()
+      for _ = 1, 100 do
+        assert.is_false(pcall(lyaml.dump, { "\255" }))
+      end
+      collectgarbage()
+      assert.are.equal("--- ok\n...\n", lyaml.dump({ "ok" }))
     end)
   end)
 

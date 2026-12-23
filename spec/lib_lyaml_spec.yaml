@@ -46,6 +46,12 @@ specify lyaml:
         expect (lyaml.dump {"'a string'"}).to_be "--- '''a string'''\n...\n"
         expect (lyaml.dump {"a\nmultiline\nstring"}).to_be "--- |-\n  a\n  multiline\n  string\n...\n"
         expect (lyaml.dump {""}).to_be "--- ''\n...\n"
+        expect (lyaml.dump {"a\0b"}).to_be '--- "a\\0b"\n...\n'
+    - it diagnoses strings that are not valid UTF-8:
+        expect (lyaml.dump {"\255"}).to_raise "not valid UTF-8"
+        expect (lyaml.dump {{"a", {b = "\255"}, "c"}, "d"}).
+           to_raise "not valid UTF-8"
+        expect (lyaml.dump {{["\255"] = "a"}}).to_raise "not valid UTF-8"
 
   - context sequences:
     - it writes a sequence:
@@ -77,6 +83,10 @@ specify lyaml:
           MAP = {["Mark McGwire"] = 65, ["Sammy Sosa"] = 63},
           SEQ = {"Mark McGwire", "Sammy Sosa"},
         }
+    - it diagnoses invalid anchor names:
+        value = {"a"}
+        expect (lyaml.dump ({{value, value}}, {["not valid"] = value})).
+           to_raise "must contain alphanumerical characters only"
     - it writes scalar anchors: '
         anchors = { SS  = "Sammy Sosa" }
         expect (lyaml.dump ({{{anchor = anchors.SS}, {alias = anchors.SS}}}, anchors)).
@@ -199,6 +209,11 @@ specify lyaml:
         expect (fn "'yes'").to_equal {"yes"}
         expect (fn "''").to_equal {""}
         expect (fn '""').to_equal {""}
+    - it preserves NUL bytes: '
+        expect (fn [["a\0b"]]).to_equal {"a\0b"}
+        expect (fn [[{"k\0a": 1, "k\0b": 2}]]).
+           to_equal {{["k\0a"] = 1, ["k\0b"] = 2}}
+        expect (fn (lyaml.dump {"a\0b", "\0"})).to_equal {"a\0b", "\0"}'
 
     - context global tags:
       - it recognizes !!null:

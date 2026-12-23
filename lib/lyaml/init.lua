@@ -82,9 +82,15 @@ local default = {
 -- Metatable for Dumper objects.
 local dumper_mt = {
    __index = {
-      -- Emit EVENT to the LibYAML emitter.
+      -- Emit EVENT to the LibYAML emitter, or raise an emitter error.
       emit = function(self, event)
-         return self.emitter.emit(event)
+         local ok, result = self.emitter.emit(event)
+
+         if not ok then
+            error(result, 0)
+         end
+
+         return ok, result
       end,
 
       -- Look up an anchor for a repeated document element.
@@ -260,6 +266,8 @@ end
 -- @tparam table documents a sequence of Lua tables.
 -- @tparam[opt] dumper_opts opts initialisation options
 -- @treturn string equivalest YAML stream
+-- @raise error if LibYAML rejects a value, such as a string that is not
+--    valid UTF-8
 local function dump(documents, opts)
    opts = opts or {}
 

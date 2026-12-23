@@ -5,6 +5,14 @@ specify emitting:
 - it diagnoses an invalid event:
     emitter = yaml.emitter ()
     expect (emitter.emit "not an event").to_raise "expected table"
+- it reports the first error again for every later event:
+    emitter = yaml.emitter ()
+    emitter.emit {type = "STREAM_START"}
+    for _, event in ipairs {"notexists", "SCALAR", "STREAM_END"} do
+       ok, msg = emitter.emit {type = event, value = "foo"}
+       expect (ok).to_be (false)
+       expect (msg).to_be "invalid event type 'notexists'"
+    end
 - it can generate an empty stream:
     pending (github_issue "2")
     expect (emit {
@@ -81,6 +89,11 @@ specify emitting:
                     {type = "MAPPING_START", anchor = "foo"},
                     "MAPPING_END", "DOCUMENT_END"}).
          to_contain "&foo"
+  - it diagnoses anchors that are not valid UTF-8: '
+      expect (emit {"DOCUMENT_START",
+                    {type = "MAPPING_START", anchor = "\255"},
+                    "MAPPING_END", "DOCUMENT_END"}).
+         to_raise "invalid MAPPING_START event: not valid UTF-8"'
   - it diagnoses unrecognised styles:
       expect (emit {"DOCUMENT_START",
                     {type = "MAPPING_START", style = "notexists"},
@@ -126,6 +139,11 @@ specify emitting:
                     {type = "SEQUENCE_START", anchor = "foo"},
                     "SEQUENCE_END", "DOCUMENT_END"}).
          to_contain "&foo"
+  - it diagnoses anchors that are not valid UTF-8: '
+      expect (emit {"DOCUMENT_START",
+                    {type = "SEQUENCE_START", anchor = "\255"},
+                    "SEQUENCE_END", "DOCUMENT_END"}).
+         to_raise "invalid SEQUENCE_START event: not valid UTF-8"'
   - it diagnoses unrecognised styles:
       expect (emit {"DOCUMENT_START",
                     {type = "SEQUENCE_START", style = "notexists"},
@@ -171,6 +189,14 @@ specify emitting:
       expect (emit {"DOCUMENT_START", {type = "SCALAR", value = "boo"},
                     "DOCUMENT_END"}).
          to_contain "boo"
+  - it accepts a value containing NUL bytes:
+      expect (emit {"DOCUMENT_START", {type = "SCALAR", value = "a\0b"},
+                    "DOCUMENT_END"}).
+         to_contain ([["a\0b"]] .. "\n")
+  - it diagnoses values that are not valid UTF-8: '
+      expect (emit {"DOCUMENT_START", {type = "SCALAR", value = "\255"},
+                    "DOCUMENT_END"}).
+         to_raise "invalid SCALAR event: not valid UTF-8"'
   - it diagnoses unrecognised styles:
       expect (emit {"DOCUMENT_START",
                     {type = "SCALAR", style = "notexists", value = "foo"},
@@ -231,6 +257,10 @@ specify emitting:
       expect (emit {"DOCUMENT_START", {type = "ALIAS", anchor = "woo!"},
                     "DOCUMENT_END"}).
          to_raise "must contain alphanumerical characters only"
+  - it diagnoses anchors that are not valid UTF-8: '
+      expect (emit {"DOCUMENT_START", {type = "ALIAS", anchor = "\255"},
+                    "DOCUMENT_END"}).
+         to_raise "invalid ALIAS event: not valid UTF-8"'
   - it accepts an anchor parameter:
       expect (emit {"DOCUMENT_START", "SEQUENCE_START",
                     {type = "SCALAR", anchor = "woo",  value = "hoo"},

@@ -70,7 +70,8 @@ emit_STREAM_START (lua_State *L, lyaml_emitter *emitter)
    if (emitter->error != 0)
      return 0;
 
-   yaml_stream_start_event_initialize (&event, yaml_encoding);
+   if (!yaml_stream_start_event_initialize (&event, yaml_encoding))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -80,7 +81,8 @@ static int
 emit_STREAM_END (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
-   yaml_stream_end_event_initialize (&event);
+   if (!yaml_stream_end_event_initialize (&event))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -140,8 +142,9 @@ emit_DOCUMENT_START (lua_State *L, lyaml_emitter *emitter)
    if (emitter->error != 0)
       return 0;
 
-   yaml_document_start_event_initialize (&event, Pversion_directive,
-      tag_directives_start, tag_directives_end, implicit);
+   if (!yaml_document_start_event_initialize (&event, Pversion_directive,
+          tag_directives_start, tag_directives_end, implicit))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -155,7 +158,8 @@ emit_DOCUMENT_END (lua_State *L, lyaml_emitter *emitter)
 
    RAWGET_BOOLEAN (implicit);
 
-   yaml_document_end_event_initialize (&event, implicit);
+   if (!yaml_document_end_event_initialize (&event, implicit))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -186,11 +190,15 @@ emit_MAPPING_START (lua_State *L, lyaml_emitter *emitter)
 
    if (style) free ((void *) style);
 
+   if (emitter->error != 0)
+      return 0;
+
    RAWGET_YAML_CHARP (anchor); lua_pop (L, 1);
    RAWGET_YAML_CHARP (tag);    lua_pop (L, 1);
    RAWGET_BOOLEAN (implicit);  lua_pop (L, 1);
 
-   yaml_mapping_start_event_initialize (&event, anchor, tag, implicit, yaml_style);
+   if (!yaml_mapping_start_event_initialize (&event, anchor, tag, implicit, yaml_style))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -200,7 +208,8 @@ static int
 emit_MAPPING_END (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
-   yaml_mapping_end_event_initialize (&event);
+   if (!yaml_mapping_end_event_initialize (&event))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -231,11 +240,15 @@ emit_SEQUENCE_START (lua_State *L, lyaml_emitter *emitter)
 
    if (style) free ((void *) style);
 
+   if (emitter->error != 0)
+      return 0;
+
    RAWGET_YAML_CHARP (anchor); lua_pop (L, 1);
    RAWGET_YAML_CHARP (tag);    lua_pop (L, 1);
    RAWGET_BOOLEAN (implicit);  lua_pop (L, 1);
 
-   yaml_sequence_start_event_initialize (&event, anchor, tag, implicit, yaml_style);
+   if (!yaml_sequence_start_event_initialize (&event, anchor, tag, implicit, yaml_style))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -245,7 +258,8 @@ static int
 emit_SEQUENCE_END (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
-   yaml_sequence_end_event_initialize (&event);
+   if (!yaml_sequence_end_event_initialize (&event))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -279,14 +293,18 @@ emit_SCALAR (lua_State *L, lyaml_emitter *emitter)
 
    if (style) free ((void *) style);
 
+   if (emitter->error != 0)
+      return 0;
+
    RAWGET_YAML_CHARP (anchor); lua_pop (L, 1);
    RAWGET_YAML_CHARP (tag);    lua_pop (L, 1);
    RAWGET_YAML_CHARP (value);  length = lua_objlen (L, -1); lua_pop (L, 1);
    RAWGET_BOOLEAN (plain_implicit);
    RAWGET_BOOLEAN (quoted_implicit);
 
-   yaml_scalar_event_initialize (&event, anchor, tag, value, length,
-      plain_implicit, quoted_implicit, yaml_style);
+   if (!yaml_scalar_event_initialize (&event, anchor, tag, value, length,
+          plain_implicit, quoted_implicit, yaml_style))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
 
@@ -300,8 +318,21 @@ emit_ALIAS (lua_State *L, lyaml_emitter *emitter)
 
    RAWGET_YAML_CHARP (anchor);
 
-   yaml_alias_event_initialize (&event, anchor);
+   if (!yaml_alias_event_initialize (&event, anchor))
+      return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
+}
+
+
+/* Push `false, "error message"`.  The message stays on the errL stack, so
+   that every call after the first error can report it again. */
+static int
+push_error (lua_State *L, lyaml_emitter *emitter)
+{
+   lua_pushboolean (L, 0);
+   lua_pushvalue (emitter->errL, -1);
+   lua_xmove (emitter->errL, L, 1);
+   return 2;
 }
 
 
@@ -315,6 +346,11 @@ emit (lua_State *L)
    luaL_argcheck (L, lua_istable (L, 1), 1, "expected table");
 
    emitter = (lyaml_emitter *) lua_touserdata (L, lua_upvalueindex (1));
+
+   /* An emitter cannot continue after an error, and errbuff is already
+      finished, so do not touch either of them again. */
+   if (emitter->error != 0)
+      return push_error (L, emitter);
 
    {
      const char *type;
@@ -351,6 +387,16 @@ emit (lua_State *L)
      if (type && STREQ (type, "STREAM_END"))
        finalize = 1;
 
+     /* LibYAML does not say why it could not initialize an event. */
+     if (!emitter->error && !yaml_ok && emitter->emitter.error == YAML_NO_ERROR)
+     {
+        emitter->error++;
+        luaL_addsize (&emitter->errbuff,
+                      sprintf (luaL_prepbuffer (&emitter->errbuff),
+                               "invalid %s event: not valid UTF-8, or out of memory",
+                               type));
+     }
+
      if (type) free ((void *) type);
    }
 
@@ -368,10 +414,8 @@ emit (lua_State *L)
    if (emitter->error != 0)
    {
       assert (emitter->error == 1);  /* bail on uncaught additional errors */
-      lua_pushboolean (L, 0);
       luaL_pushresult (&emitter->errbuff);
-      lua_xmove (emitter->errL, L, 1);
-      return 2;
+      return push_error (L, emitter);
    }
 
    /* Return `true, "YAML string"` after accepting a STREAM_END event. */

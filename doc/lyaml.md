@@ -249,6 +249,10 @@ stream:
     --> stream == '--- hi\n...\n'
 {% endhighlight %}
 
+For an event that it cannot write, `emit` returns `false` and an error
+message, and again for every event after that.  A `SCALAR` needs a
+`value`, and an `ALIAS` needs an `anchor`.
+
 
 ## 7. Bugs and Contributions
 

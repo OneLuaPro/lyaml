@@ -230,7 +230,9 @@ static int
 token_iter (lua_State *L)
 {
    lyaml_scanner *scanner = (lyaml_scanner *)lua_touserdata(L, lua_upvalueindex(1));
-   char *str;
+
+   /* The iterator can be called by another coroutine than its creator. */
+   scanner->L = L;
 
    scanner_delete_token (scanner);
    if (yaml_parser_scan (&scanner->parser, &scanner->token) != 1)
@@ -334,7 +336,9 @@ Pscanner (lua_State *L)
    yaml_parser_set_input_string (&scanner->parser, str, lua_strlen (L, 1));
 
    /* create and return the iterator function, with the loader userdatum as
-      its sole upvalue */
-   lua_pushcclosure (L, token_iter, 1);
+      its first upvalue, and the string, which libYAML reads from while the
+      iterator is in use, as its second */
+   lua_pushvalue    (L, 1);
+   lua_pushcclosure (L, token_iter, 2);
    return 1;
 }

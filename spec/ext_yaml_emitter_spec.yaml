@@ -5,6 +5,25 @@ specify emitting:
 - it diagnoses an invalid event:
     emitter = yaml.emitter ()
     expect (emitter.emit "not an event").to_raise "expected table"
+    expect (emitter.emit ({type = "STREAM_START"}, 1)).to_raise "expected table"
+- it diagnoses a missing event type:
+    ok, msg = yaml.emitter ().emit {}
+    expect (ok).to_be (false)
+    expect (msg).to_be "no type field in event table"
+- it diagnoses an event type that is not a string:
+    for _, value in ipairs {{}, true, print} do
+       ok, msg = yaml.emitter ().emit {type = value}
+       expect (ok).to_be (false)
+       expect (msg).to_be "type must be a string"
+    end
+- it truncates a very long name in an error message:
+    long = ("x"):rep (100000)
+    ok, msg = yaml.emitter ().emit {type = long}
+    expect (ok).to_be (false)
+    expect (msg).to_be ("invalid event type '" .. long:sub (1, 100) .. "'")
+    ok, msg = yaml.emitter ().emit {type = "STREAM_START", encoding = long}
+    expect (ok).to_be (false)
+    expect (msg).to_be ("invalid stream encoding '" .. long:sub (1, 100) .. "'")
 - it reports the first error again for every later event:
     emitter = yaml.emitter ()
     emitter.emit {type = "STREAM_START"}
@@ -13,6 +32,20 @@ specify emitting:
        expect (ok).to_be (false)
        expect (msg).to_be "invalid event type 'notexists'"
     end
+- it can emit without a reference to the emitter object: |
+    emit_event = yaml.emitter ().emit
+    emit_event {type = "STREAM_START"}
+    emit_event {type = "DOCUMENT_START"}
+    emit_event {type = "SEQUENCE_START"}
+    for i = 1, 1000 do
+       emit_event {type = "SCALAR", value = "item" .. i}
+       if i % 100 == 0 then collectgarbage () end
+    end
+    emit_event {type = "SEQUENCE_END"}
+    emit_event {type = "DOCUMENT_END"}
+    ok, text = emit_event {type = "STREAM_END"}
+    expect (ok).to_be (true)
+    expect (select (2, text:gsub ("%- item%d+\n", ""))).to_be (1000)
 - it can generate an empty stream:
     pending (github_issue "2")
     expect (emit {
@@ -47,6 +80,16 @@ specify emitting:
                     {type = "SCALAR", value = ""},
                     "DOCUMENT_END"}).
          to_match "^%%YAML 1.1\n---"
+  - it diagnoses an incomplete version directive:
+      expect (emit {{type = "DOCUMENT_START", version_directive = {}},
+                    {type = "SCALAR", value = ""},
+                    "DOCUMENT_END"}).
+         to_raise "version_directive missing key 'major'"
+      expect (emit {{type = "DOCUMENT_START",
+                     version_directive = { major = 1 }},
+                    {type = "SCALAR", value = ""},
+                    "DOCUMENT_END"}).
+         to_raise "version_directive missing key 'minor'"
   - it accepts a list of tag directives:
       expect (emit {{type = "DOCUMENT_START",
                      tag_directives = {{handle = "!",
@@ -64,6 +107,24 @@ specify emitting:
                     "DOCUMENT_END"}).
          to_contain ("%TAG ! tag:ben-kiki.org,2000:app/\n" ..
                         "%TAG !! tag:yaml.org,2002:\n---")
+  - it diagnoses invalid tag directives:
+      for want, item in pairs {
+         ["item must be a table"] = "!",
+         ["item missing key 'handle'"] = {prefix = "foo"},
+         ["item missing key 'prefix'"] = {handle = "!"},
+      } do
+         expect (emit {{type = "DOCUMENT_START", tag_directives = {item}},
+                       {type = "SCALAR", value = ""},
+                       "DOCUMENT_END"}).
+            to_raise ("tag_directives " .. want)
+      end
+  - it ignores tag directives outside of the list:
+      expect (emit {{type = "DOCUMENT_START",
+                     tag_directives = {foo = {handle = "!", prefix = "foo"},
+                                       bar = {handle = "!!", prefix = "bar"}}},
+                    {type = "SCALAR", value = ""},
+                    "DOCUMENT_END"}).
+         not_to_contain "%TAG"
   - it accepts an implicit parameter:
       expect (emit {{type = "DOCUMENT_START", implicit = true},
                     {type = "SCALAR", value = ""}, "DOCUMENT_END"}).
@@ -185,6 +246,19 @@ specify emitting:
 
 - describe SCALAR:
   - it diagnoses a missing value parameter:
+      expect (emit {"DOCUMENT_START", "SCALAR", "DOCUMENT_END"}).
+         to_raise "SCALAR event missing key 'value'"
+  - it diagnoses parameters that are not strings:
+      for _, key in ipairs {"anchor", "tag", "value", "style"} do
+         event = {type = "SCALAR", value = "foo"}
+         event[key] = {}
+         expect (emit {"DOCUMENT_START", event, "DOCUMENT_END"}).
+            to_raise (key .. " must be a string")
+      end
+  - it accepts a number as the value parameter:
+      expect (emit {"DOCUMENT_START", {type = "SCALAR", value = 42},
+                    "DOCUMENT_END"}).
+         to_contain "42"
   - it accepts a value parameter:
       expect (emit {"DOCUMENT_START", {type = "SCALAR", value = "boo"},
                     "DOCUMENT_END"}).
@@ -253,6 +327,8 @@ specify emitting:
 
 - describe ALIAS:
   - it diagnoses missing anchor parameter:
+      expect (emit {"DOCUMENT_START", "ALIAS", "DOCUMENT_END"}).
+         to_raise "ALIAS event missing key 'anchor'"
   - it diagnoses non-alphanumeric anchor characters:
       expect (emit {"DOCUMENT_START", {type = "ALIAS", anchor = "woo!"},
                     "DOCUMENT_END"}).

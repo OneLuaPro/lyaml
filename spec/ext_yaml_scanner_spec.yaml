@@ -20,6 +20,23 @@ specify scanning:
     expect (k ().type).to_be "STREAM_START"
     expect (k ().value).to_be "non-comment"
     expect (k ().type).to_be "STREAM_END"'
+- it can be called by another coroutine than its creator: |
+    text = "foo: [1, two, 'three']\n"
+    want = {}
+    for token in yaml.scanner (text) do want[#want + 1] = token end
+    k = coroutine.wrap (function () return yaml.scanner (text) end) ()
+    collectgarbage ()
+    got = {}
+    for _ = 1, #want do got[#got + 1] = coroutine.wrap (function () return k () end) () end
+    expect (got).to_equal (want)
+- it keeps its input string alive:
+    k = yaml.scanner (("- item\n"):rep (10000))
+    collectgarbage ()
+    n = 0
+    for token in k do
+       if token.type == "SCALAR" and token.value == "item" then n = n + 1 end
+    end
+    expect (n).to_be (10000)
 
 - describe STREAM_START:
   - before:

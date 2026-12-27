@@ -311,7 +311,9 @@ static int
 event_iter (lua_State *L)
 {
    lyaml_parser *parser = (lyaml_parser *)lua_touserdata(L, lua_upvalueindex(1));
-   char *str;
+
+   /* The iterator can be called by another coroutine than its creator. */
+   parser->L = L;
 
    parser_delete_event (parser);
    if (yaml_parser_parse (&parser->parser, &parser->event) != 1)
@@ -404,7 +406,9 @@ Pparser (lua_State *L)
    yaml_parser_set_input_string (&parser->parser, str, lua_strlen (L, 1));
 
    /* create and return the iterator function, with the loader userdatum as
-      its sole upvalue */
-   lua_pushcclosure (L, event_iter, 1);
+      its first upvalue, and the string, which libYAML reads from while the
+      iterator is in use, as its second */
+   lua_pushvalue    (L, 1);
+   lua_pushcclosure (L, event_iter, 2);
    return 1;
 }

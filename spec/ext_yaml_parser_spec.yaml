@@ -14,6 +14,23 @@ specify parsing:
     expect (e ().type).to_be "DOCUMENT_START"
     expect (e ().value).to_be "non-comment"
     expect (e ().type).to_be "DOCUMENT_END"'
+- it can be called by another coroutine than its creator: |
+    text = "foo: [1, two, 'three']\n"
+    want = {}
+    for event in yaml.parser (text) do want[#want + 1] = event end
+    e = coroutine.wrap (function () return yaml.parser (text) end) ()
+    collectgarbage ()
+    got = {}
+    for _ = 1, #want do got[#got + 1] = coroutine.wrap (function () return e () end) () end
+    expect (got).to_equal (want)
+- it keeps its input string alive:
+    e = yaml.parser (("- item\n"):rep (10000))
+    collectgarbage ()
+    n = 0
+    for event in e do
+       if event.type == "SCALAR" and event.value == "item" then n = n + 1 end
+    end
+    expect (n).to_be (10000)
 
 - describe STREAM_START:
   - before:

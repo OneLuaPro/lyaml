@@ -38,6 +38,21 @@
     was reading.  A problem with a percent sign, such as a duplicate
     `%YAML` directive, no longer raises an error from `string.format`.
 
+  - The low-level emitter returns `false` and an error message for an
+    `ALIAS` without an anchor, a `SCALAR` without a value, a field that
+    has to be a string but is not, and an incomplete `version_directive`
+    or `tag_directives` item, rather than crashing or writing something
+    else.  A very long type, style or encoding name no longer overflows
+    the buffer for the message.
+
+  - The iterators of the low-level parser and scanner can be called by
+    another coroutine than the one that made them, and keep the string
+    that they read from being garbage collected.
+
+  - The `emit` function of a low-level emitter can be used without a
+    reference to the emitter object, and does not leak the
+    `tag_directives` any more.
+
 
 ## Noteworthy changes in release 6.2.10 (2026-10-20) [stable]
 

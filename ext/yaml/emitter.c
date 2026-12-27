@@ -23,8 +23,6 @@
  * THE SOFTWARE.
  */
 
-#include <assert.h>
-
 #include "lyaml.h"
 
 
@@ -42,15 +40,73 @@ typedef struct {
 } lyaml_emitter;
 
 
+/* Record an error message.  Only the first one counts, because the emitter
+   is unusable after it.  FMT can use ARG once, and has to limit its length
+   to fit into LUAL_BUFFERSIZE. */
+static void
+add_error (lyaml_emitter *emitter, const char *fmt, const char *arg)
+{
+   if (emitter->error == 0)
+   {
+      char *buf = luaL_prepbuffer (&emitter->errbuff);
+      luaL_addsize (&emitter->errbuff, sprintf (buf, fmt, arg));
+   }
+   emitter->error++;
+}
+
+
+/* With the event table on the top of the stack, set *V to the string at K,
+   or to NULL if there is none, and *LEN to its length unless LEN is NULL.
+   The string is kept on the stack, below the event table, so that it is not
+   garbage collected while the event is emitted. */
+static void
+get_string (lua_State *L, lyaml_emitter *emitter, const char *k,
+            const char **v, size_t *len)
+{
+   lua_pushstring (L, k);
+   lua_rawget     (L, -2);
+   *v = lua_tolstring (L, -1, len);
+   if (*v == NULL && !lua_isnil (L, -1))
+      add_error (emitter, "%s must be a string", k);
+   lua_insert (L, -2);
+}
+
+/* As above, for the unsigned strings of libYAML. */
+static yaml_char_t *
+get_yaml_string (lua_State *L, lyaml_emitter *emitter, const char *k)
+{
+   const char *v;
+
+   get_string (L, emitter, k, &v, NULL);
+   return (yaml_char_t *) v;
+}
+
+
+/* With a tag_directives item on the top of the stack, return the string at
+   K.  It is not garbage collected as long as the item is not. */
+static yaml_char_t *
+get_directive_string (lua_State *L, const char *k)
+{
+   yaml_char_t *v = NULL;
+
+   lua_pushstring (L, k);
+   lua_rawget     (L, -2);
+   if (lua_type (L, -1) == LUA_TSTRING)
+      v = (yaml_char_t *) lua_tostring (L, -1);
+   lua_pop (L, 1);
+   return v;
+}
+
+
 /* Emit a STREAM_START event. */
 static int
 emit_STREAM_START (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
    yaml_encoding_t yaml_encoding;
-   const char *encoding = NULL;
+   const char *encoding;
 
-   RAWGET_STRDUP (encoding); lua_pop (L, 1);
+   get_string (L, emitter, "encoding", &encoding, NULL);
 
 #define MENTRY(_s) (STREQ (encoding, #_s)) { yaml_encoding = YAML_##_s##_ENCODING; }
    if (encoding == NULL) { yaml_encoding = YAML_ANY_ENCODING; } else
@@ -58,14 +114,9 @@ emit_STREAM_START (lua_State *L, lyaml_emitter *emitter)
    if MENTRY( UTF16LE	) else
    if MENTRY( UTF16BE	) else
    {
-      emitter->error++;
-      luaL_addsize (&emitter->errbuff,
-                    sprintf (luaL_prepbuffer (&emitter->errbuff),
-                             "invalid stream encoding '%s'", encoding));
+      add_error (emitter, "invalid stream encoding '%.100s'", encoding);
    }
 #undef MENTRY
-
-   if (encoding) free ((void *) encoding);
 
    if (emitter->error != 0)
      return 0;
@@ -100,12 +151,15 @@ emit_DOCUMENT_START (lua_State *L, lyaml_emitter *emitter)
    if (lua_type (L, -1) == LUA_TTABLE)
    {
       RAWGETS_INTEGER (version_directive.major, "major");
-      ERROR_IFNIL ("version_directive missing key 'major'");
-      if (emitter->error == 0)
-      {
-         RAWGETS_INTEGER (version_directive.minor, "minor");
-         ERROR_IFNIL ("version_directive missing key 'minor'");
-      }
+      if (lua_isnil (L, -1))
+         add_error (emitter, "version_directive missing key '%s'", "major");
+      lua_pop (L, 1);	/* pop major */
+
+      RAWGETS_INTEGER (version_directive.minor, "minor");
+      if (lua_isnil (L, -1))
+         add_error (emitter, "version_directive missing key '%s'", "minor");
+      lua_pop (L, 1);	/* pop minor */
+
       Pversion_directive = &version_directive;
    }
    lua_pop (L, 1);		/* pop version_directive rawget */
@@ -113,31 +167,40 @@ emit_DOCUMENT_START (lua_State *L, lyaml_emitter *emitter)
    RAWGET_PUSHTABLE ("tag_directives");
    if (lua_type (L, -1) == LUA_TTABLE)
    {
-      size_t bytes = lua_objlen (L, -1) * sizeof (yaml_tag_directive_t);
+      size_t i, n = lua_objlen (L, -1);
 
-      tag_directives_start = (yaml_tag_directive_t *) malloc (bytes);
+      if (n > 0)
+      {
+         /* As a userdatum, the array cannot leak. */
+         tag_directives_start = (yaml_tag_directive_t *)
+            lua_newuserdata (L, n * sizeof (yaml_tag_directive_t));
+         lua_insert (L, -3);	/* keep it below the event table */
+      }
       tag_directives_end = tag_directives_start;
 
-      lua_pushnil (L);	/* first key */
-      while (lua_next (L, -2) != 0)
+      for (i = 1; i <= n && emitter->error == 0; i++)
       {
-         RAWGETS_STRDUP (tag_directives_end->handle, "handle");
-         ERROR_IFNIL ("tag_directives item missing key 'handle'");
-         lua_pop (L, 1);	/* pop handle */
+         lua_rawgeti (L, -1, (int) i);
+         if (lua_type (L, -1) != LUA_TTABLE)
+            add_error (emitter, "%s item must be a table", "tag_directives");
+         else
+         {
+            tag_directives_end->handle = get_directive_string (L, "handle");
+            if (tag_directives_end->handle == NULL)
+               add_error (emitter, "tag_directives item missing key '%s'", "handle");
 
-         RAWGETS_STRDUP (tag_directives_end->prefix, "prefix");
-         ERROR_IFNIL ("tag_directives item missing key 'prefix'");
-         lua_pop (L, 1);	/* pop prefix */
+            tag_directives_end->prefix = get_directive_string (L, "prefix");
+            if (tag_directives_end->prefix == NULL)
+               add_error (emitter, "tag_directives item missing key '%s'", "prefix");
 
-         tag_directives_end += 1;
-
-         /* pop tag_directives list elewent, leave key for next iteration */
-         lua_pop (L, 1);
+            tag_directives_end += 1;
+         }
+         lua_pop (L, 1);	/* pop tag_directives item */
       }
    }
    lua_pop (L, 1);	/* pop lua_rawget "tag_directives" result */
 
-   RAWGET_BOOLEAN (implicit); lua_pop (L, 1);
+   RAWGET_BOOLEAN (implicit);
 
    if (emitter->error != 0)
       return 0;
@@ -170,32 +233,27 @@ emit_MAPPING_START (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
    yaml_mapping_style_t yaml_style;
-   yaml_char_t *anchor = NULL, *tag = NULL;
+   yaml_char_t *anchor, *tag;
    int implicit = 1;
-   const char *style = NULL;
+   const char *style;
 
-   RAWGET_STRDUP (style);  lua_pop (L, 1);
+   get_string (L, emitter, "style", &style, NULL);
 
 #define MENTRY(_s) (STREQ (style, #_s)) { yaml_style = YAML_##_s##_MAPPING_STYLE; }
    if (style == NULL) { yaml_style = YAML_ANY_MAPPING_STYLE; } else
    if MENTRY( BLOCK	) else
    if MENTRY( FLOW	) else
    {
-      emitter->error++;
-      luaL_addsize (&emitter->errbuff,
-                    sprintf (luaL_prepbuffer (&emitter->errbuff),
-                             "invalid mapping style '%s'", style));
+      add_error (emitter, "invalid mapping style '%.100s'", style);
    }
 #undef MENTRY
 
-   if (style) free ((void *) style);
+   anchor = get_yaml_string (L, emitter, "anchor");
+   tag    = get_yaml_string (L, emitter, "tag");
+   RAWGET_BOOLEAN (implicit);
 
    if (emitter->error != 0)
       return 0;
-
-   RAWGET_YAML_CHARP (anchor); lua_pop (L, 1);
-   RAWGET_YAML_CHARP (tag);    lua_pop (L, 1);
-   RAWGET_BOOLEAN (implicit);  lua_pop (L, 1);
 
    if (!yaml_mapping_start_event_initialize (&event, anchor, tag, implicit, yaml_style))
       return 0;
@@ -220,32 +278,27 @@ emit_SEQUENCE_START (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
    yaml_sequence_style_t yaml_style;
-   yaml_char_t *anchor = NULL, *tag = NULL;
+   yaml_char_t *anchor, *tag;
    int implicit = 1;
-   const char *style = NULL;
+   const char *style;
 
-   RAWGET_STRDUP (style);  lua_pop (L, 1);
+   get_string (L, emitter, "style", &style, NULL);
 
 #define MENTRY(_s) (STREQ (style, #_s)) { yaml_style = YAML_##_s##_SEQUENCE_STYLE; }
    if (style == NULL) { yaml_style = YAML_ANY_SEQUENCE_STYLE; } else
    if MENTRY( BLOCK	) else
    if MENTRY( FLOW	) else
    {
-      emitter->error++;
-      luaL_addsize (&emitter->errbuff,
-                    sprintf (luaL_prepbuffer (&emitter->errbuff),
-                             "invalid sequence style '%s'", style));
+      add_error (emitter, "invalid sequence style '%.100s'", style);
    }
 #undef MENTRY
 
-   if (style) free ((void *) style);
+   anchor = get_yaml_string (L, emitter, "anchor");
+   tag    = get_yaml_string (L, emitter, "tag");
+   RAWGET_BOOLEAN (implicit);
 
    if (emitter->error != 0)
       return 0;
-
-   RAWGET_YAML_CHARP (anchor); lua_pop (L, 1);
-   RAWGET_YAML_CHARP (tag);    lua_pop (L, 1);
-   RAWGET_BOOLEAN (implicit);  lua_pop (L, 1);
 
    if (!yaml_sequence_start_event_initialize (&event, anchor, tag, implicit, yaml_style))
       return 0;
@@ -270,11 +323,12 @@ emit_SCALAR (lua_State *L, lyaml_emitter *emitter)
 {
    yaml_event_t event;
    yaml_scalar_style_t yaml_style;
-   yaml_char_t *anchor = NULL, *tag = NULL, *value;
-   int length = 0, plain_implicit = 1, quoted_implicit = 1;
-   const char *style = NULL;
+   yaml_char_t *anchor, *tag;
+   int plain_implicit = 1, quoted_implicit = 1;
+   const char *style, *value;
+   size_t length;
 
-   RAWGET_STRDUP (style);  lua_pop (L, 1);
+   get_string (L, emitter, "style", &style, NULL);
 
 #define MENTRY(_s) (STREQ (style, #_s)) { yaml_style = YAML_##_s##_SCALAR_STYLE; }
    if (style == NULL) { yaml_style = YAML_ANY_SCALAR_STYLE; } else
@@ -284,26 +338,23 @@ emit_SCALAR (lua_State *L, lyaml_emitter *emitter)
    if MENTRY( LITERAL		) else
    if MENTRY( FOLDED		) else
    {
-      emitter->error++;
-      luaL_addsize (&emitter->errbuff,
-                    sprintf (luaL_prepbuffer (&emitter->errbuff),
-                             "invalid scalar style '%s'", style));
+      add_error (emitter, "invalid scalar style '%.100s'", style);
    }
 #undef MENTRY
 
-   if (style) free ((void *) style);
+   anchor = get_yaml_string (L, emitter, "anchor");
+   tag    = get_yaml_string (L, emitter, "tag");
+   get_string (L, emitter, "value", &value, &length);
+   if (value == NULL)
+      add_error (emitter, "SCALAR event missing key '%s'", "value");
+   RAWGET_BOOLEAN (plain_implicit);
+   RAWGET_BOOLEAN (quoted_implicit);
 
    if (emitter->error != 0)
       return 0;
 
-   RAWGET_YAML_CHARP (anchor); lua_pop (L, 1);
-   RAWGET_YAML_CHARP (tag);    lua_pop (L, 1);
-   RAWGET_YAML_CHARP (value);  length = lua_objlen (L, -1); lua_pop (L, 1);
-   RAWGET_BOOLEAN (plain_implicit);
-   RAWGET_BOOLEAN (quoted_implicit);
-
-   if (!yaml_scalar_event_initialize (&event, anchor, tag, value, length,
-          plain_implicit, quoted_implicit, yaml_style))
+   if (!yaml_scalar_event_initialize (&event, anchor, tag,
+          (yaml_char_t *) value, (int) length, plain_implicit, quoted_implicit, yaml_style))
       return 0;
    return yaml_emitter_emit (&emitter->emitter, &event);
 }
@@ -316,7 +367,12 @@ emit_ALIAS (lua_State *L, lyaml_emitter *emitter)
    yaml_event_t event;
    yaml_char_t *anchor;
 
-   RAWGET_YAML_CHARP (anchor);
+   anchor = get_yaml_string (L, emitter, "anchor");
+   if (anchor == NULL)
+      add_error (emitter, "ALIAS event missing key '%s'", "anchor");
+
+   if (emitter->error != 0)
+      return 0;
 
    if (!yaml_alias_event_initialize (&event, anchor))
       return 0;
@@ -344,6 +400,7 @@ emit (lua_State *L)
    int finalize = 0;
 
    luaL_argcheck (L, lua_istable (L, 1), 1, "expected table");
+   luaL_argcheck (L, lua_istable (L, -1), lua_gettop (L), "expected table");
 
    emitter = (lyaml_emitter *) lua_touserdata (L, lua_upvalueindex (1));
 
@@ -355,12 +412,11 @@ emit (lua_State *L)
    {
      const char *type;
 
-     RAWGET_STRDUP (type); lua_pop (L, 1);
+     get_string (L, emitter, "type", &type, NULL);
 
      if (type == NULL)
      {
-        emitter->error++;
-        luaL_addstring (&emitter->errbuff, "no type field in event table");
+        add_error (emitter, "no %s field in event table", "type");
      }
 #define MENTRY(_s) (STREQ (type, #_s)) { yaml_ok = emit_##_s (L, emitter); }
      /* Minimize comparisons by putting more common types earlier. */
@@ -377,10 +433,7 @@ emit (lua_State *L)
 #undef MENTRY
      else
      {
-        emitter->error++;
-        luaL_addsize (&emitter->errbuff,
-                      sprintf (luaL_prepbuffer (&emitter->errbuff),
-                               "invalid event type '%s'", type));
+        add_error (emitter, "invalid event type '%.100s'", type);
      }
 
      /* If the stream has finished, finalize the YAML output. */
@@ -390,30 +443,23 @@ emit (lua_State *L)
      /* LibYAML does not say why it could not initialize an event. */
      if (!emitter->error && !yaml_ok && emitter->emitter.error == YAML_NO_ERROR)
      {
-        emitter->error++;
-        luaL_addsize (&emitter->errbuff,
-                      sprintf (luaL_prepbuffer (&emitter->errbuff),
-                               "invalid %s event: not valid UTF-8, or out of memory",
-                               type));
+        add_error (emitter, "invalid %s event: not valid UTF-8, or out of memory",
+                   type);
      }
-
-     if (type) free ((void *) type);
    }
 
    /* Copy any yaml_emitter_t errors into the error buffer. */
    if (!emitter->error && !yaml_ok)
    {
       if (emitter->emitter.problem)
-        luaL_addstring (&emitter->errbuff, emitter->emitter.problem);
+        add_error (emitter, "%.400s", emitter->emitter.problem);
       else
-        luaL_addstring (&emitter->errbuff, "LibYAML call failed");
-      emitter->error++;
+        add_error (emitter, "%s", "LibYAML call failed");
    }
 
    /* Report errors back to the caller as `false, "error message"`. */
    if (emitter->error != 0)
    {
-      assert (emitter->error == 1);  /* bail on uncaught additional errors */
       luaL_pushresult (&emitter->errbuff);
       return push_error (L, emitter);
    }
@@ -482,22 +528,19 @@ Pemitter (lua_State *L)
    lua_setfield      (L, -2, "__gc");
    lua_setmetatable  (L, -2);
 
-   /* Set the emit method of object as a closure over the user datum, and
-      return the whole object. */
-   lua_pushcclosure (L, emit, 1);
-   lua_setfield (L, -2, "emit");
-
-   /* Set up a separate thread to collect error messages; save the thread
-      in the returned table so that it's not garbage collected when the
-      function call stack for Pemitter is cleaned up.  */
+   /* Create a separate thread to collect error messages. */
    emitter->errL = lua_newthread (L);
    luaL_buffinit (emitter->errL, &emitter->errbuff);
-   lua_setfield (L, -2, "errthread");
 
    /* Create a thread for the YAML buffer. */
    emitter->outputL = lua_newthread (L);
    luaL_buffinit (emitter->outputL, &emitter->yamlbuff);
-   lua_setfield (L, -2, "outputthread");
+
+   /* Set the emit method of object as a closure over the user datum, and
+      return the whole object.  The threads are upvalues, too, so that they
+      are not garbage collected as long as the emit method is in use. */
+   lua_pushcclosure (L, emit, 3);
+   lua_setfield (L, -2, "emit");
 
    return 1;
 }

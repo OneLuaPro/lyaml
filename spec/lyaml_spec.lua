@@ -1,5 +1,6 @@
 -- spec/lyaml_spec.lua
 local lyaml = require("lyaml")
+local yaml = require("yaml")
 
 describe("lyaml comprehensive test suite for OneLuaPro", function()
 
@@ -190,7 +191,100 @@ production:
   end)
 
   -- ===========================================================================
-  -- 3. METADATA & ROBUSTNESS
+  -- 3. LOW-LEVEL MODULE (yaml)
+  -- ===========================================================================
+  describe("Low-level module (yaml)", function()
+
+    -- Emit EVENT in a new stream and return its results.
+    local function emit_event(event)
+      local emitter = yaml.emitter()
+      assert.is_true(emitter.emit({ type = "STREAM_START" }))
+      if event.type ~= "DOCUMENT_START" then
+        assert.is_true(emitter.emit({ type = "DOCUMENT_START" }))
+      end
+      return emitter.emit(event)
+    end
+
+    it("should report missing and invalid event fields", function()
+      local long = ("x"):rep(100000)
+      local cases = {
+        { { type = "ALIAS" }, "ALIAS event missing key 'anchor'" },
+        { { type = "SCALAR" }, "SCALAR event missing key 'value'" },
+        { { type = "SCALAR", value = {} }, "value must be a string" },
+        { { type = "SCALAR", value = "a", style = true },
+          "style must be a string" },
+        { { type = "SCALAR", value = "a", style = long },
+          "invalid scalar style '" .. long:sub(1, 100) .. "'" },
+        { { type = {} }, "type must be a string" },
+        { { type = long }, "invalid event type '" .. long:sub(1, 100) .. "'" },
+        { { type = "DOCUMENT_START", version_directive = {} },
+          "version_directive missing key 'major'" },
+        { { type = "DOCUMENT_START", tag_directives = { "!" } },
+          "tag_directives item must be a table" },
+        { { type = "DOCUMENT_START", tag_directives = { {} } },
+          "tag_directives item missing key 'handle'" },
+      }
+      for _, case in ipairs(cases) do
+        local ok, message = emit_event(case[1])
+        assert.is_false(ok)
+        assert.are.equal(case[2], message)
+      end
+    end)
+
+    it("should ignore tag directives with string keys", function()
+      assert.is_true(emit_event({ type = "DOCUMENT_START", tag_directives = {
+        a = { handle = "!a!", prefix = "a" },
+        b = { handle = "!b!", prefix = "b" },
+      } }))
+    end)
+
+    it("should emit without a reference to the emitter object", function()
+      local emit = yaml.emitter().emit
+      emit({ type = "STREAM_START" })
+      emit({ type = "DOCUMENT_START" })
+      emit({ type = "SEQUENCE_START" })
+      for i = 1, 1000 do
+        assert.is_true(emit({ type = "SCALAR", value = "item" .. i }))
+        if i % 100 == 0 then collectgarbage() end
+      end
+      emit({ type = "SEQUENCE_END" })
+      emit({ type = "DOCUMENT_END" })
+      local ok, text = emit({ type = "STREAM_END" })
+      assert.is_true(ok)
+      assert.are.equal(1000, #lyaml.load(text))
+    end)
+
+    it("should iterate in another coroutine than the creator", function()
+      local text = "foo: [1, two, 'three']\n"
+      for _, iterate in ipairs({ yaml.parser, yaml.scanner }) do
+        local want, got = {}, {}
+        for item in iterate(text) do want[#want + 1] = item end
+        local iter = coroutine.wrap(function() return iterate(text) end)()
+        collectgarbage()
+        for _ = 1, #want do
+          got[#got + 1] = coroutine.wrap(function() return iter() end)()
+        end
+        assert.are.same(want, got)
+      end
+    end)
+
+    it("should keep the input string alive while iterating", function()
+      for _, iterate in ipairs({ yaml.parser, yaml.scanner }) do
+        local iter = iterate(("- item\n"):rep(10000))
+        collectgarbage()
+        local count = 0
+        for item in iter do
+          if item.type == "SCALAR" and item.value == "item" then
+            count = count + 1
+          end
+        end
+        assert.are.equal(10000, count)
+      end
+    end)
+  end)
+
+  -- ===========================================================================
+  -- 4. METADATA & ROBUSTNESS
   -- ===========================================================================
   describe("Metadata & Robustness", function()
     

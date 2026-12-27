@@ -109,34 +109,12 @@
 	  _k = lua_tostring (L, -1);			\
 	} else { _k = NULL; }
 
-#define RAWGET_STRDUP(_k)				\
-	lua_pushstring (L, #_k);			\
-	lua_rawget     (L, -2);				\
-	if (!lua_isnil (L, -1)) {			\
-	  _k = strdup (lua_tostring (L, -1));		\
-	} else { _k = NULL; }
-
-#define RAWGET_YAML_CHARP(_k)				\
-	lua_pushstring (L, #_k);			\
-	lua_rawget     (L, -2);				\
-	if (!lua_isnil (L, -1)) {			\
-	  _k = (yaml_char_t *) lua_tostring (L, -1);	\
-	} else { _k = NULL; }
-
 #define RAWGETS_INTEGER(_v, _s)				\
 	lua_pushstring (L, _s);				\
 	lua_rawget     (L, -2);				\
 	if (!lua_isnil (L, -1)) {			\
 	   _v = lua_tointeger (L, -1);			\
-	}						\
-	lua_pop (L, 1)
-
-#define RAWGETS_STRDUP( _v, _s)				\
-	lua_pushstring (L, _s);				\
-	lua_rawget     (L, -2);				\
-	if (!lua_isnil (L, -1)) {			\
-	   _v = (yaml_char_t *) strdup (lua_tostring (L, -1)); \
-	} else { _v = NULL; }
+	}
 
 #define RAWGET_PUSHTABLE(_k)						\
 	lua_pushstring (L, _k);						\
@@ -144,12 +122,6 @@
 	if ((lua_type (L, -1) != LUA_TTABLE) && !lua_isnil (L, -1)) {	\
 	  lua_pop (L, 1);						\
 	  return luaL_error (L, "%s must be a table", _k);		\
-	}
-
-#define ERROR_IFNIL(_err)				\
-	if (lua_isnil (L, -1)) {			\
-	  emitter->error++;				\
-	  luaL_addstring (&emitter->errbuff, _err);	\
 	}
 
 

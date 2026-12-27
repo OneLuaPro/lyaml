@@ -81,12 +81,20 @@ An alias loads as the table its anchor names, so after
 
 `load` raises an error for a stream that LibYAML can't parse, or a
 value that does not suit its tag, with the line and column where it
-found the problem:
+found the problem.  If LibYAML was reading something longer, the error
+also says what it was, and where it starts:
 
 {% highlight lua %}
     lyaml.load 'a: !!int nope'
     --> error: 1:4: invalid 'tag:yaml.org,2002:int' value: 'nope'
+
+    lyaml.load 'a: "b\nc: 1\n'
+    --> error: 3:1: found unexpected end of stream, while scanning a
+    -->        quoted scalar at 1:4
 {% endhighlight %}
+
+A plain `<<` key merges the mapping, or the sequence of mappings, that
+is its value.  A quoted `'<<'` is a key like any other.
 
 
 ## 3. Dumping
@@ -110,14 +118,15 @@ each of them in turn.  To dump one table, put it in a list of its own:
 A table whose keys are exactly 1, 2, 3 and so on is dumped as a
 sequence, and any other table as a mapping, in the order that `pairs`
 returns its keys.  A string with a newline is dumped as a literal
-block, and a string that would load as something else, such as `'42'`
-or `'yes'`, is quoted, so that it loads as a string again.  `dump`
+block, and a string that would load as something else, such as `'42'`,
+`'yes'` or `'<<'`, is quoted, so that it loads as a string again.  `dump`
 raises an error for a function, userdata or thread, and for a string
 that is not valid UTF-8.  Encode binary data first, as Base64 for example.
 
 The `anchors` field of the second argument maps anchor names to tables
 that the documents contain.  `dump` writes such a table with its
-anchor the first time it reaches it, and as an alias after that:
+anchor the first time it reaches it in a document, and as an alias
+after that:
 
 {% highlight lua %}
     local base = {x = 1}

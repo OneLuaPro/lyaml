@@ -61,6 +61,14 @@ specify lyaml:
     - it writes a mapping: |
         expect (lyaml.dump {{a=1, b=2, c=3, d=""}}).
            to_contain.all_of {"a: 1", "b: 2", "c: 3", "d: ''"}
+    - it quotes a key that would load as a merge key: |
+        expect (lyaml.dump {{["<<"] = 1}}).to_be "---\n'<<': 1\n...\n"
+        expect (lyaml.load (lyaml.dump {{["<<"] = {a = 1}}})).
+           to_equal {{["<<"] = {a = 1}}}
+    - it writes a mapping with the key false: |
+        expect (lyaml.dump {{[false] = 1}}).to_be "---\nfalse: 1\n...\n"
+        expect (lyaml.load (lyaml.dump {{[false] = 1, a = 2}})).
+           to_equal {{[false] = 1, a = 2}}
     - it writes a mapping of mixed keys: |
         expect (lyaml.dump {{[1]=1, [2]=2, three="three", four="4", [5]="five"}}).
            to_contain.all_of {"1: 1", "2: 2", "three: three", "four: '4'", "5: five"}
@@ -97,6 +105,12 @@ specify lyaml:
     - it writes mapping anchors: '
          expect (lyaml.dump ({{{anchor = anchors.MAP}, {alias = anchors.MAP}}}, anchors)).
            to_match "\n%- anchor: &MAP\n    %w+ %w+: %d+\n    %w+ %w+: %d+\n%- alias: %*MAP\n"'
+    - it writes the anchor again in every document:
+        value = {"a"}
+        stream = lyaml.dump ({value, {value, value}}, {A = value})
+        expect (stream).
+           to_be "--- &A\n- a\n...\n---\n- &A\n  - a\n- *A\n...\n"
+        expect (lyaml.load (stream)).to_equal {{"a"}, {{"a"}, {"a"}}}
 
 
 - describe loading:
@@ -111,9 +125,17 @@ specify lyaml:
   - it diagnoses unexpected events: '
       expect (fn "...").to_error "1:1: did not find expected node content"
       expect (fn "---\n...\ngarbage\n").
-         to_error "2:1: did not find expected <document start>"
+         to_error "3:1: did not find expected <document start>"
       expect (fn " *ALIAS").
          to_error "1:2: invalid reference: ALIAS"'
+  - it reports where LibYAML found a problem: '
+      expect (fn "a: 1\nb: [1, 2\nc: 3\n").to_error "3:2: did not find expected"
+      expect (fn "a: 1\nb: @\n").to_error "2:4: found character that cannot start"
+      expect (fn "a: \"b\nc: 1\n").
+         to_error "3:1: found unexpected end of stream, while scanning a quoted scalar at 1:4"'
+  - it reports a problem that contains a percent sign: |
+      expect (fn "%YAML 1.1\n%YAML 1.1\n---").
+         to_error "2:1: found duplicate %YAML directive"
 
   - context documents:
     - it lyaml.loads an empty document:
@@ -329,6 +351,10 @@ specify lyaml:
                 to_raise "invalid 'tag:yaml.org,2002:merge' sequence element 2: true"
              expect (fn (YAML .. '-\n  <<: [*MERGE, *BOGUS]')).
                 to_raise "invalid '<<' sequence element 2: true"
+         - it does not merge a quoted key or a string: |
+             expect (fn "'<<': {x: 1}").to_equal {{["<<"] = {x=1}}}
+             expect (fn '"<<": 1').to_equal {{["<<"] = 1}}
+             expect (fn "!!str <<: 1").to_equal {{["<<"] = 1}}
          - it supports merging bare maps: |
              expect (fn ("-\n  !!merge : {x: 1, y: 2}\n  z: 3")).
                 to_equal {{{x=1, y=2, z=3}}}

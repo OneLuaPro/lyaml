@@ -23,6 +23,21 @@
   - `lyaml.load`, and the low-level parser and scanner, no longer cut
     a scalar off at the first NUL byte.
 
+  - `lyaml.dump` quotes the string `<<`, and `lyaml.load` merges only a
+    plain `<<` key, so that a mapping with the key `'<<'` survives a
+    round trip.
+
+  - `lyaml.dump` no longer loses the contents of a table with the key
+    `false`.
+
+  - `lyaml.dump` writes the anchors again in every document, rather than
+    an alias to an anchor in an earlier document.
+
+  - Errors from LibYAML in `lyaml.load` have the line and column of the
+    problem, rather than of the event before it, and say what LibYAML
+    was reading.  A problem with a percent sign, such as a duplicate
+    `%YAML` directive, no longer raises an error from `string.format`.
+
 
 ## Noteworthy changes in release 6.2.10 (2026-10-20) [stable]
 

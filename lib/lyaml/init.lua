@@ -173,7 +173,10 @@ local dumper_mt = {
          local anchor = self:get_anchor(value)
          local itsa = type(value)
          local style = 'PLAIN'
-         if itsa == 'string' and self.implicit_scalar(value) ~= value then
+         if value == '<<' then
+            -- a plain '<<' loads as a merge key
+            style = 'SINGLE_QUOTED'
+         elseif itsa == 'string' and self.implicit_scalar(value) ~= value then
             -- take care to round-trip strings that look like scalars
             style = 'SINGLE_QUOTED'
          elseif value == math.huge then
@@ -210,7 +213,7 @@ local dumper_mt = {
             local prior_key = 0
             local is_pure_sequence = true
             local i, v = next(node, nil)
-            while i and is_pure_sequence do
+            while i ~= nil and is_pure_sequence do
               if type(i) ~= "number" or (prior_key + 1 ~= i) then
                 is_pure_sequence = false -- breaks the loop
               else
@@ -232,6 +235,13 @@ local dumper_mt = {
 
       -- Dump DOCUMENT into the event stream.
       dump_document = function(self, document)
+         -- Anchors are local to a document, so each one starts afresh.
+         self.aliased, self.anchors = {}, {}
+
+         for name, value in pairs(self.anchor_names) do
+            self.anchors[value] = name
+         end
+
          self:emit {type='DOCUMENT_START'}
          self:dump_node(document)
          return self:emit {type='DOCUMENT_END'}
@@ -242,13 +252,10 @@ local dumper_mt = {
 
 -- Emitter object constructor.
 local function Dumper(opts)
-   local anchors = {}
-   for k, v in pairs(opts.anchors) do
-      anchors[v] = k
-   end
    local object = {
       aliased = {},
-      anchors = anchors,
+      anchor_names = opts.anchors,
+      anchors = {},
       emitter = yaml.emitter(),
       implicit_scalar = opts.implicit_scalar,
    }
@@ -315,6 +322,27 @@ local parser_mt = {
                       self.mark.column, ...), 0)
       end,
 
+      -- Raise a parser error from libYAML, with the position of the problem,
+      -- which is usually beyond the current event.
+      parse_error = function(self, errmsg)
+         local problem = gsub(errmsg, ' at document: .*$', '')
+         local line, column = match(errmsg, ', line: (%d+), column: (%d+)\n')
+
+         if line then
+            self.mark = {line=line, column=column}
+         end
+
+         local context, context_line, context_column =
+            match(errmsg, '\n(.*) at line: (%d+), column: (%d+)\n$')
+
+         if context then
+            problem = format('%s, %s at %d:%d', problem, context,
+                             context_line, context_column)
+         end
+
+         self:error('%s', problem)
+      end,
+
       -- Save node in the anchor table for reference in future ALIASes.
       add_anchor = function(self, node)
          if self.event.anchor ~= nil then
@@ -329,8 +357,7 @@ local parser_mt = {
       parse = function(self)
          local ok, event = pcall(self.next)
          if not ok then
-            -- if ok is nil, then event is a parser error from libYAML
-            self:error(gsub(event, ' at document: .*$', ''))
+            self:parse_error(event)
          end
          self.event = event
          self.mark = {
@@ -353,7 +380,10 @@ local parser_mt = {
             if key == nil then
                break
             end
-            if key == '<<' or tag == 'merge' then
+            -- Only a plain '<<' is a merge key, a quoted one is a string.
+            local is_merge = key == '<<' and self.event.style == 'PLAIN'
+               and self.event.tag == nil
+            if is_merge or tag == 'merge' then
                tag = self.event.tag or key
                local node, event = self:load_node()
                if event == 'MAPPING_END' then

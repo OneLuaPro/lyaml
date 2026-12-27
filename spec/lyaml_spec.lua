@@ -83,6 +83,26 @@ production:
       end)
     end)
 
+    it("should report the position of a syntax error", function()
+      local function message(text)
+        local ok, err = pcall(lyaml.load, text)
+        assert.is_false(ok)
+        return err
+      end
+      assert.are.equal("2:4: found character that cannot start any token, "
+        .. "while scanning for the next token at 2:4", message("a: 1\nb: @\n"))
+      assert.are.equal("3:1: found unexpected end of stream, "
+        .. "while scanning a quoted scalar at 1:4", message('a: "b\nc: 1\n'))
+      assert.are.equal("2:1: found duplicate %YAML directive",
+        message("%YAML 1.1\n%YAML 1.1\n---"))
+    end)
+
+    it("should merge only a plain << key", function()
+      assert.are.same({ x = 1, y = 2 }, lyaml.load("<<: {x: 1}\ny: 2"))
+      assert.are.same({ ["<<"] = { x = 1 }, y = 2 },
+        lyaml.load("'<<': {x: 1}\ny: 2"))
+    end)
+
     it("should load strings with NUL bytes completely", function()
       assert.are.equal("a\0b", lyaml.load('"a\\0b"'))
       local data = lyaml.load('{"k\\0a": 1, "k\\0b": 2}')
@@ -124,6 +144,24 @@ production:
     it("should keep NUL bytes in a round trip", function()
       local original = { "\0", "a\0b", "a\0" }
       assert.are.same(original, lyaml.load(lyaml.dump({ original })))
+    end)
+
+    it("should keep the key << in a round trip", function()
+      local original = { ["<<"] = { a = 1 }, b = "<<" }
+      assert.are.same(original, lyaml.load(lyaml.dump({ original })))
+    end)
+
+    it("should keep the key false in a round trip", function()
+      local original = { [false] = 1, a = 2 }
+      assert.are.same(original, lyaml.load(lyaml.dump({ original })))
+    end)
+
+    it("should write anchors in every document", function()
+      local value = { "a" }
+      local text = lyaml.dump({ value, { value, value } },
+        { anchors = { A = value } })
+      assert.are.same({ { "a" }, { { "a" }, { "a" } } },
+        lyaml.load(text, { all = true }))
     end)
 
     it("should raise an error for strings that are not valid UTF-8", function()
